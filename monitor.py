@@ -6,7 +6,7 @@ Avvisa sul telefono tramite ntfy. Solo libreria standard, nessuna chiave API, so
   python monitor.py --loop 60  controllo continuo ogni 60 secondi (PC, VPS, Termux)
   python monitor.py --dry-run  stampa gli avvisi invece di inviarli
 """
-import argparse, json, os, re, sys, time
+import argparse, gzip, json, os, re, sys, time
 import urllib.error, urllib.parse, urllib.request
 from datetime import datetime
 
@@ -43,16 +43,20 @@ def richiesta(req, tentativi=4):
         attesa = 2 ** n
         try:
             with urllib.request.urlopen(req, timeout=30) as r:
-                return json.load(r)
+                corpo = r.read()
+                if r.headers.get("Content-Encoding") == "gzip" or corpo[:2] == b"\x1f\x8b":
+                    corpo = gzip.decompress(corpo)
+                return json.loads(corpo)
         except urllib.error.HTTPError as e:
             if e.code != 429 and e.code < 500:
+                print("Risposta del server:", e.read(300), file=sys.stderr)
                 raise
             try:
                 attesa = min(60, float(e.headers.get("Retry-After") or attesa))
             except ValueError:
                 pass
             errore = e
-        except (OSError, ValueError) as e:
+        except (OSError, EOFError, ValueError) as e:
             errore = e
         if n + 1 < tentativi:
             time.sleep(attesa)
@@ -62,7 +66,8 @@ def richiesta(req, tentativi=4):
 def get(url, **parametri):
     q = urllib.parse.urlencode(parametri)
     return richiesta(urllib.request.Request(
-        f"{url}?{q}", headers={"User-Agent": "polymarket-monitor/1.0", "Accept": "application/json"}))
+        f"{url}?{q}", headers={"User-Agent": "polymarket-monitor/1.0", "Accept": "application/json",
+                           "Accept-Encoding": "gzip"}))  # obbligatorio per Polymarket oltre 50 eventi
 
 
 def notifica(titolo, testo, link=None, priorita=3, dry=False):
