@@ -1,0 +1,29 @@
+name: OSINT Geopolitica
+on:
+  schedule:
+    - cron: "3,18,33,48 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: osint
+jobs:
+  controlla:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: osint_state.json
+          key: osint-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: osint-
+      - run: python3 osint.py
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
+      - uses: actions/cache/save@v4
+        if: always() && hashFiles('osint_state.json') != ''
+        with:
+          path: osint_state.json
+          key: osint-${{ github.run_id }}-${{ github.run_attempt }}
